@@ -1,7 +1,6 @@
 package analyze
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -10,15 +9,16 @@ import (
 	"vyshbuild/internal/buildcheck"
 	"vyshbuild/internal/contract"
 	"vyshbuild/internal/httpx"
+	"vyshbuild/internal/storeapi"
 )
 
 type Analyze struct {
-	store   *httpx.Client
+	store   *storeapi.Client
 	reports reports
 	slots   chan struct{}
 }
 
-func New(dir string, store *httpx.Client) (*Analyze, error) {
+func New(dir string, store *storeapi.Client) (*Analyze, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -56,7 +56,12 @@ func (a *Analyze) analyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	artifact, data, problem := a.fetchArtifact(r.Context(), id)
+	artifact, problem := a.store.Metadata(r.Context(), id)
+	if problem != nil {
+		problem.Write(w)
+		return
+	}
+	data, problem := a.store.Content(r.Context(), artifact)
 	if problem != nil {
 		problem.Write(w)
 		return
@@ -77,30 +82,6 @@ func (a *Analyze) analyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, report)
-}
-
-func (a *Analyze) fetchArtifact(ctx context.Context, id string) (contract.Artifact, []byte, *httpx.Problem) {
-	artifact, problem := httpx.CallJSON[contract.Artifact](ctx, a.store, http.MethodGet, "/artifacts/"+id, nil)
-	if problem != nil {
-		return artifact, nil, problem
-	}
-	if artifact.ID != id || artifact.SizeBytes < 1 || artifact.SizeBytes > contract.MaxUpload ||
-		!contract.ValidFilename(artifact.Filename) || !contract.SupportedFilename(artifact.Filename) ||
-		!contract.ValidExternalID(artifact.StudentID) || !contract.ValidExternalID(artifact.AssignmentID) ||
-		artifact.SubmittedAt.IsZero() {
-		return artifact, nil, invalidArtifact()
-	}
-	data, problem := a.store.Call(ctx, http.MethodGet, "/artifacts/"+id+"/content", nil)
-	if problem == nil && len(data) != artifact.SizeBytes {
-		problem = invalidArtifact()
-	}
-	return artifact, data, problem
-}
-
-func invalidArtifact() *httpx.Problem {
-	p := httpx.Error(http.StatusBadGateway, "invalid_artifact", "Store вернул несогласованные данные артефакта.")
-	p.Service = "store"
-	return p
 }
 
 func (a *Analyze) report(w http.ResponseWriter, r *http.Request) {

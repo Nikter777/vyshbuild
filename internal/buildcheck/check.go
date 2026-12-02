@@ -19,6 +19,9 @@ func Run(filename string, data []byte) []contract.Check {
 	if strings.EqualFold(path.Ext(filename), ".zip") {
 		return checkZIP(data)
 	}
+	if !isSource(filename) {
+		return checkSources(nil)
+	}
 	return checkSources(map[string][]byte{filename: data})
 }
 
@@ -37,7 +40,7 @@ func checkZIP(data []byte) []contract.Check {
 	sources := make(map[string][]byte)
 	for name, content := range files {
 		name = strings.TrimPrefix(name, root)
-		if path.Ext(name) == ".go" && !strings.HasSuffix(name, "_test.go") && visibleSource(name) {
+		if isSource(name) {
 			sources[name] = content
 		}
 	}
@@ -82,7 +85,10 @@ func validModule(data []byte) bool {
 	return found
 }
 
-func visibleSource(name string) bool {
+func isSource(name string) bool {
+	if !strings.EqualFold(path.Ext(name), ".go") || strings.HasSuffix(strings.ToLower(name), "_test.go") {
+		return false
+	}
 	for _, part := range strings.Split(name, "/") {
 		if strings.HasPrefix(part, ".") || strings.HasPrefix(part, "_") || part == "vendor" || part == "testdata" {
 			return false

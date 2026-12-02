@@ -1,22 +1,21 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
 	"mime"
 	"net/http"
-	"net/url"
 
 	"vyshbuild/internal/contract"
 	"vyshbuild/internal/httpx"
+	"vyshbuild/internal/storeapi"
 )
 
 type Gateway struct {
-	store   *httpx.Client
+	store   *storeapi.Client
 	analyze *httpx.Client
 }
 
-func New(store, analyze *httpx.Client) *Gateway {
+func New(store *storeapi.Client, analyze *httpx.Client) *Gateway {
 	return &Gateway{store: store, analyze: analyze}
 }
 
@@ -44,17 +43,9 @@ func (g *Gateway) submit(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w)
 		return
 	}
-	query := url.Values{"student_id": {u.studentID}, "assignment_id": {u.assignmentID}, "filename": {u.filename}}
-	artifact, problem := httpx.CallJSON[contract.Artifact](r.Context(), g.store, http.MethodPost,
-		"/artifacts?"+query.Encode(), bytes.NewReader(u.data))
+	artifact, problem := g.store.Save(r.Context(), u.studentID, u.assignmentID, u.filename, u.data)
 	if problem != nil {
 		problem.Write(w)
-		return
-	}
-	if !contract.ValidArtifactID(artifact.ID) {
-		p := httpx.Error(http.StatusBadGateway, "invalid_upstream_response", "Store вернул некорректный идентификатор артефакта.")
-		p.Service = "store"
-		p.Write(w)
 		return
 	}
 	w.Header().Set("Location", "/submissions/"+artifact.ID)
@@ -69,6 +60,9 @@ func (g *Gateway) retry(w http.ResponseWriter, r *http.Request) {
 
 func (g *Gateway) runAnalysis(w http.ResponseWriter, r *http.Request, id string, status int) {
 	report, problem := httpx.CallJSON[contract.Report](r.Context(), g.analyze, http.MethodPost, "/analysis/"+id, nil)
+	if problem == nil && !report.ValidFor(id) {
+		problem = g.analyze.InvalidResponse("Analyze вернул некорректный отчёт.")
+	}
 	if problem != nil {
 		problem.SubmissionID = id
 		problem.Write(w)
@@ -83,7 +77,7 @@ func (g *Gateway) submission(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		return
 	}
-	artifact, problem := g.metadata(r.Context(), id)
+	artifact, problem := g.store.Metadata(r.Context(), id)
 	if problem != nil {
 		problem.Write(w)
 		return
@@ -96,22 +90,18 @@ func (g *Gateway) artifact(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		return
 	}
-	artifact, problem := g.metadata(r.Context(), id)
+	artifact, problem := g.store.Metadata(r.Context(), id)
 	if problem != nil {
 		problem.Write(w)
 		return
 	}
-	data, problem := g.store.Call(r.Context(), http.MethodGet, "/artifacts/"+id+"/content", nil)
+	data, problem := g.store.Content(r.Context(), artifact)
 	if problem != nil {
 		problem.Write(w)
 		return
 	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": artifact.Filename}))
 	httpx.Bytes(w, http.StatusOK, "application/octet-stream", data)
-}
-
-func (g *Gateway) metadata(ctx context.Context, id string) (contract.Artifact, *httpx.Problem) {
-	return httpx.CallJSON[contract.Artifact](ctx, g.store, http.MethodGet, "/artifacts/"+id, nil)
 }
 
 func (g *Gateway) report(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +118,11 @@ func (g *Gateway) report(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) getReport(ctx context.Context, id string) (contract.Report, *httpx.Problem) {
-	return httpx.CallJSON[contract.Report](ctx, g.analyze, http.MethodGet, "/reports/"+id, nil)
+	report, problem := httpx.CallJSON[contract.Report](ctx, g.analyze, http.MethodGet, "/reports/"+id, nil)
+	if problem == nil && !report.ValidFor(id) {
+		problem = g.analyze.InvalidResponse("Analyze вернул некорректный отчёт.")
+	}
+	return report, problem
 }
 
 func (g *Gateway) assignment(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +134,10 @@ func (g *Gateway) assignment(w http.ResponseWriter, r *http.Request) {
 	report, problem := httpx.CallJSON[contract.AssignmentReports](r.Context(), g.analyze, http.MethodGet, "/assignments/"+id+"/reports", nil)
 	if problem != nil {
 		problem.Write(w)
+		return
+	}
+	if report.AssignmentID != id || report.Reports == nil {
+		g.analyze.InvalidResponse("Analyze вернул некорректную сводку задания.").Write(w)
 		return
 	}
 	if r.URL.Query().Get("download") == "1" {

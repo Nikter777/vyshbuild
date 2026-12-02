@@ -34,7 +34,7 @@ func NewClient(baseURL, service string, timeout time.Duration) *Client {
 func (c *Client) Call(ctx context.Context, method, path string, body io.Reader) ([]byte, *Problem) {
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
-		return nil, c.upstreamError("invalid_upstream_request", "Не удалось сформировать внутренний запрос.", err)
+		return nil, c.upstreamError("Не удалось сформировать внутренний запрос.", err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/octet-stream")
@@ -50,7 +50,7 @@ func (c *Client) Call(ctx context.Context, method, path string, body io.Reader) 
 		if errors.As(err, &netErr) && netErr.Timeout() {
 			return nil, c.networkError(err)
 		}
-		return nil, c.upstreamError("invalid_upstream_response", "Сервис вернул неполный или слишком большой ответ.", err)
+		return nil, c.upstreamError("Сервис вернул неполный или слишком большой ответ.", err)
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return data, nil
@@ -59,7 +59,7 @@ func (c *Client) Call(ctx context.Context, method, path string, body io.Reader) 
 	var problem Problem
 	if json.Unmarshal(data, &problem) != nil || problem.Code == "" || problem.Message == "" ||
 		resp.StatusCode < 400 || resp.StatusCode >= 600 {
-		return nil, c.upstreamError("invalid_upstream_response", "Сервис вернул неожиданный HTTP-ответ.", errors.New(resp.Status))
+		return nil, c.upstreamError("Сервис вернул неожиданный HTTP-ответ.", errors.New(resp.Status))
 	}
 	problem.Status = resp.StatusCode
 	if problem.Service == "" {
@@ -78,7 +78,7 @@ func CallJSON[T any](ctx context.Context, c *Client, method, path string, body i
 		return result, problem
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
-		return result, c.upstreamError("invalid_upstream_response", "Сервис вернул повреждённый JSON.", err)
+		return result, c.upstreamError("Сервис вернул повреждённый JSON.", err)
 	}
 	return result, nil
 }
@@ -96,7 +96,13 @@ func (c *Client) networkError(err error) *Problem {
 	return &problem
 }
 
-func (c *Client) upstreamError(code, message string, err error) *Problem {
+func (c *Client) InvalidResponse(message string) *Problem {
+	return &Problem{
+		Status: http.StatusBadGateway, Code: "invalid_upstream_response", Message: message, Service: c.service,
+	}
+}
+
+func (c *Client) upstreamError(message string, err error) *Problem {
 	log.Printf("%s: %v", c.service, err)
-	return &Problem{Status: http.StatusBadGateway, Code: code, Message: message, Service: c.service}
+	return c.InvalidResponse(message)
 }

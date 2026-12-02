@@ -5,12 +5,12 @@ import (
 	"time"
 
 	"vyshbuild/internal/analyze"
-	"vyshbuild/internal/httpx"
 	"vyshbuild/internal/runserver"
+	"vyshbuild/internal/storeapi"
 )
 
 func main() {
-	store := httpx.NewClient(runserver.Env("STORE_URL", "http://localhost:8081"), "store", 2*time.Second)
+	store := storeapi.New(runserver.Env("STORE_URL", "http://localhost:8081"), 2*time.Second)
 	service, err := analyze.New(runserver.Env("REPORTS_DIR", "data/reports"), store)
 	if err != nil {
 		log.Fatal(err)

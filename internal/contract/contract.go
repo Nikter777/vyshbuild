@@ -41,6 +41,12 @@ type Artifact struct {
 	SubmittedAt  time.Time `json:"submitted_at"`
 }
 
+func (a Artifact) Valid() bool {
+	return ValidArtifactID(a.ID) && ValidExternalID(a.StudentID) && ValidExternalID(a.AssignmentID) &&
+		ValidFilename(a.Filename) && SupportedFilename(a.Filename) &&
+		a.SizeBytes > 0 && a.SizeBytes <= MaxUpload && !a.SubmittedAt.IsZero()
+}
+
 type Check struct {
 	Code    string `json:"code"`
 	Passed  bool   `json:"passed"`
@@ -53,6 +59,16 @@ type Report struct {
 	Success    bool      `json:"success"`
 	AnalyzedAt time.Time `json:"analyzed_at"`
 	Checks     []Check   `json:"checks"`
+}
+
+func (r Report) ValidFor(id string) bool {
+	if !r.Submission.Valid() || r.Submission.ID != id || r.AnalyzedAt.IsZero() || len(r.Checks) == 0 {
+		return false
+	}
+	if r.Success {
+		return r.Status == "passed"
+	}
+	return r.Status == "failed"
 }
 
 type Summary struct {
