@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Отчёт · ВышBuild</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; background: #f4f6fa; color: #162334; }
+    * { box-sizing: border-box; }
+    body { max-width: 55rem; padding: 2rem 1.25rem 3rem; margin: auto; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    h1, h2, p, dl { margin: 0; }
+    h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); line-height: 1.2; }
+    h2 { font-size: 1.18rem; margin-bottom: .85rem; }
+    section { background: white; border: 1px solid #dce3ed; border-radius: .9rem; padding: clamp(1rem, 4vw, 1.65rem); margin-bottom: 1rem; }
+    .status { font-weight: 700; border-radius: 2rem; padding: .34rem .75rem; }
+    .passed { color: #165c40; background: #def4e9; }
+    .failed { color: #922a33; background: #fce6e9; }
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; }
+    dt { color: #465770; font-size: .85rem; }
+    dd { margin: .12rem 0 0; overflow-wrap: anywhere; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { display: grid; grid-template-columns: 1.3rem minmax(0, 1fr); gap: .7rem; padding: .74rem 0; }
+    li + li { border-top: 1px solid #e7ebf1; }
+    li p { overflow-wrap: anywhere; }
+    li .passed, li .failed { border-radius: .3rem; text-align: center; height: 1.5rem; font-weight: 700; }
+    nav { display: flex; gap: 1.1rem; flex-wrap: wrap; }
+    a { color: #154fac; text-underline-offset: .2em; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Отчёт ВышBuild</h1>
+      {{if .Success}}<span class="status passed">Проверка пройдена</span>{{else}}<span class="status failed">Проверка не пройдена</span>{{end}}
+    </header>
+    <section aria-labelledby="submission">
+      <h2 id="submission">Сдача</h2>
+      <dl>
+        <div><dt>Студент</dt><dd>{{.Submission.StudentID}}</dd></div>
+        <div><dt>Задание</dt><dd>{{.Submission.AssignmentID}}</dd></div>
+        <div><dt>Файл</dt><dd>{{.Submission.Filename}} · {{.Submission.SizeBytes}} Б</dd></div>
+        <div><dt>Идентификатор</dt><dd><code>{{.Submission.ID}}</code></dd></div>
+        <div><dt>Получено (UTC)</dt><dd>{{.Submission.SubmittedAt.Format "02.01.2006, 15:04:05"}}</dd></div>
+        <div><dt>Проверено (UTC)</dt><dd>{{.AnalyzedAt.Format "02.01.2006, 15:04:05"}}</dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="checks">
+      <h2 id="checks">Результаты эвристической проверки</h2>
+      <ul>
+        {{range .Checks}}
+        <li>
+          {{if .Passed}}<span class="passed" aria-label="Пройдено">✓</span>{{else}}<span class="failed" aria-label="Не пройдено">×</span>{{end}}
+          <p>{{.Message}}</p>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    <nav aria-label="Материалы сдачи">
+      <a href="/submissions/{{.Submission.ID}}/report">Отчёт в JSON</a>
+      <a href="/submissions/{{.Submission.ID}}/artifact">Скачать артефакт</a>
+    </nav>
+  </main>
+</body>
+</html>
