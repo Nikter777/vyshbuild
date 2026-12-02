@@ -4,13 +4,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"vyshbuild/internal/httpx"
 )
 
 const (
@@ -39,14 +38,15 @@ func readZIP(data []byte) (map[string][]byte, error) {
 		if _, exists := paths[name]; exists {
 			return nil, fmt.Errorf("В ZIP повторяется путь %q.", name)
 		}
-		paths[name] = entry.FileInfo().IsDir()
-		if entry.FileInfo().IsDir() {
+		mode := entry.Mode()
+		paths[name] = mode.Type() == fs.ModeDir
+		if paths[name] {
 			if entry.UncompressedSize64 != 0 {
 				return nil, fmt.Errorf("У папки %q в ZIP есть содержимое.", name)
 			}
 			continue
 		}
-		if !entry.Mode().IsRegular() {
+		if !mode.IsRegular() {
 			return nil, fmt.Errorf("В ZIP допустимы только обычные файлы и папки.")
 		}
 		if entry.UncompressedSize64 > maxExpandedEntry || entry.UncompressedSize64 > maxExpandedZIP-expanded {
@@ -76,7 +76,11 @@ func readEntry(entry *zip.File, limit uint64) ([]byte, error) {
 		return nil, err
 	}
 	defer reader.Close()
-	return httpx.ReadLimited(reader, int64(limit))
+	data, err := io.ReadAll(io.LimitReader(reader, int64(limit)+1))
+	if uint64(len(data)) > limit {
+		return nil, fmt.Errorf("Превышен лимит распакованных данных ZIP.")
+	}
+	return data, err
 }
 
 func validArchivePath(name string) bool {
