@@ -1,0 +1,52 @@
+x-service: &service
+  read_only: true
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+    interval: 2s
+    timeout: 2s
+    retries: 10
+
+services:
+  store:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: store }
+    environment:
+      STORE_DIR: /data
+    volumes:
+      - artifacts:/data
+
+  analyze:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: analyze }
+    environment:
+      STORE_URL: http://store:8080
+      REPORTS_DIR: /data
+    depends_on:
+      store:
+        condition: service_healthy
+    volumes:
+      - reports:/data
+
+  gateway:
+    <<: *service
+    build:
+      context: .
+      args: { SERVICE: gateway }
+    environment:
+      STORE_URL: http://store:8080
+      ANALYZE_URL: http://analyze:8080
+    depends_on:
+      store:
+        condition: service_healthy
+      analyze:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${VYSHBUILD_PORT:-8080}:8080"
+
+volumes:
+  artifacts:
+  reports:
